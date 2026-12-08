@@ -3,6 +3,9 @@
   "framework": null,
   "buildCommand": "",
   "installCommand": "",
-  "outputDirectory": ".",
-  "functions": { "api/*.js": { "maxDuration": 120 } }
+  "functions": {
+    "api/*.js": {
+      "maxDuration": 120
+    }
+  }
 }
