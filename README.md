@@ -48,4 +48,3 @@ Opened somewhere without the `api/` functions (for example GitHub Pages), the pa
 
 * Only the top 600 comments by likes go to the AI.
 * The positive/negative tags outside the AI tab come from a quick word list. The AI read is the accurate one.
-* `streamlit-version/` is an older Streamlit build of the same tool, not used by the site.
