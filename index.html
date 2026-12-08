@@ -55,16 +55,25 @@ dialog small{color:var(--mute);display:block;margin-top:6px;font-size:13px}
 </style>
 <dialog id="keys">
   <h2>API keys</h2>
+  <p class="sub" id="srvNote" style="margin-bottom:16px;display:none"></p>
   <p class="sub" style="margin-bottom:16px">Saved in this browser only. They never go into the GitHub repo and are sent only to YouTube and Anthropic.</p>
-  <div class="f"><label for="ytKey">YouTube Data API key (required)</label><input id="ytKey" type="password" autocomplete="off" placeholder="AIza...">
+  <div class="f" id="f-yt"><label for="ytKey">YouTube Data API key (required)</label><input id="ytKey" type="password" autocomplete="off" placeholder="AIza...">
     <small>Google Cloud Console: new project, enable "YouTube Data API v3", Credentials, Create API key.</small></div>
-  <div class="f"><label for="gmKey">Gemini API key (free, for the AI read)</label><input id="gmKey" type="password" autocomplete="off" placeholder="AIza...">
+  <div class="f" id="f-gm"><label for="gmKey">Gemini API key (free, for the AI read)</label><input id="gmKey" type="password" autocomplete="off" placeholder="AIza...">
     <small>aistudio.google.com, Get API key. Free tier is enough for this tool.</small></div>
-  <div class="f"><label for="clKey">Anthropic API key (optional, instead of Gemini)</label><input id="clKey" type="password" autocomplete="off" placeholder="sk-ant-...">
+  <div class="f" id="f-cl"><label for="clKey">Anthropic API key (optional, instead of Gemini)</label><input id="clKey" type="password" autocomplete="off" placeholder="sk-ant-...">
     <small>console.anthropic.com. Without any AI key you still get top comments, questions, keywords and activity.</small></div>
   <div class="f"><label for="prov">Use for the AI read</label><select id="prov" style="font:inherit;font-size:16px;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)"><option value="gemini">Gemini</option><option value="claude">Claude</option></select>
     <small>Only matters if you add both keys.</small></div>
   <div class="dlg-actions"><button type="button" id="keysClear">Clear keys</button><button type="button" class="primary" id="keysSave">Save</button></div>
+</dialog>
+
+<dialog id="pwd">
+  <h2>Password</h2>
+  <p class="sub" style="margin-bottom:16px">This page is password protected. You only need to enter it once per browser.</p>
+  <form id="pwForm"><div class="f"><label for="pwIn">Password</label><input id="pwIn" type="password" autocomplete="current-password"></div>
+  <p class="note" id="pwErr" style="color:var(--neg);min-height:20px"></p>
+  <div class="dlg-actions"><button type="submit" class="primary">Unlock</button></div></form>
 </dialog>
 
 <section class="hero"><div class="wrap">
@@ -180,6 +189,30 @@ const store = {get(k){try{return localStorage.getItem(k)||""}catch(e){return ""}
 
 /* ---------- keys dialog ---------- */
 const dlg = $("#keys");
+let SERVER = {};
+const pwHeader = () => { const p = store.get("appPw"); return p ? {"x-app-password": p} : {}; };
+async function loadServer(){
+  try{
+    const r = await fetch("api/config", {headers: pwHeader(), cache: "no-store"});
+    const j = r.ok ? await r.json() : {};
+    SERVER = j && j.backend ? j : {};
+  }catch(e){ SERVER = {}; }
+  const on = [SERVER.youtube && "YouTube", SERVER.gemini && "Gemini", SERVER.claude && "Claude"].filter(Boolean);
+  $("#srvNote").style.display = on.length ? "block" : "none";
+  $("#srvNote").textContent = on.length ? `Saved on the server: ${on.join(", ")}. Nothing to enter here for ${on.length > 1 ? "those" : "that"}.` : "";
+  $("#f-yt").style.display = SERVER.youtube ? "none" : "";
+  $("#f-gm").style.display = SERVER.gemini ? "none" : "";
+  $("#f-cl").style.display = SERVER.claude ? "none" : "";
+  if (SERVER.needsPassword && !SERVER.authed){ $("#pwd").showModal(); setTimeout(() => $("#pwIn").focus(), 50); }
+  else if (SERVER.youtube) setStatus("");
+}
+$("#pwForm").onsubmit = async e => {
+  e.preventDefault(); store.set("appPw", $("#pwIn").value);
+  await loadServer();
+  if (SERVER.authed){ $("#pwd").close(); $("#pwErr").textContent = ""; } else $("#pwErr").textContent = "Wrong password.";
+};
+$("#pwd").addEventListener("cancel", e => e.preventDefault());
+
 const openKeys = () => { $("#ytKey").value = store.get("ytKey"); $("#clKey").value = store.get("clKey"); $("#gmKey").value = store.get("gmKey"); $("#prov").value = store.get("prov") || "gemini"; dlg.showModal(); };
 $("#keysBtn").onclick = openKeys;
 $("#keysSave").onclick = () => { store.set("ytKey", $("#ytKey").value.trim()); store.set("clKey", $("#clKey").value.trim()); store.set("gmKey", $("#gmKey").value.trim()); store.set("prov", $("#prov").value); dlg.close(); setStatus("Keys saved in this browser."); };
@@ -220,8 +253,9 @@ const QRE = /\?|\b(how|kaise|kab|kya|kahan|where|when|why|which)\b/i;
 
 /* ---------- YouTube ---------- */
 async function yt(path, params, key){
-  const q = new URLSearchParams({...params, key});
-  const r = await fetch(`https://www.googleapis.com/youtube/v3/${path}?${q}`);
+  const r = SERVER.youtube
+    ? await fetch(`api/youtube?${new URLSearchParams({path, ...params})}`, {headers: pwHeader()})
+    : await fetch(`https://www.googleapis.com/youtube/v3/${path}?${new URLSearchParams({...params, key})}`);
   const j = await r.json().catch(() => ({}));
   if (!r.ok){
     const reason = j?.error?.errors?.[0]?.reason || "";
@@ -307,6 +341,14 @@ async function gemini(prompt, key){
   if (!text) throw new Error("Gemini returned an empty answer" + (j.candidates?.[0]?.finishReason ? ` (${j.candidates[0].finishReason})` : "") + ".");
   const m = text.match(/\{[\s\S]*\}/);
   return JSON.parse(m ? m[0] : text);
+}
+
+async function serverAI(prompt, provider){
+  const r = await fetch("api/ai", {method: "POST", headers: {"content-type": "application/json", ...pwHeader()}, body: JSON.stringify({prompt, provider})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Server returned ${r.status}`);
+  const m = j.text.match(/\{[\s\S]*\}/);
+  const out = JSON.parse(m ? m[0] : j.text); out._by = j.by; return out;
 }
 
 /* ---------- render ---------- */
@@ -443,9 +485,12 @@ $("#form").onsubmit = async e => {
   const vid = videoId($("#url").value);
   if (!vid) return setStatus("That doesn't look like a YouTube video link.", true);
   const ytKey = store.get("ytKey"), clKey = store.get("clKey"), gmKey = store.get("gmKey");
-  const useGemini = gmKey && (store.get("prov") !== "claude" || !clKey);
-  const aiKey = useGemini ? gmKey : clKey, aiName = useGemini ? "Gemini" : "Claude";
-  if (!ytKey){ setStatus("Add your YouTube API key first.", true); return openKeys(); }
+  const prov = store.get("prov") || "gemini";
+  const srvAI = SERVER.gemini || SERVER.claude;
+  const useGemini = srvAI ? (SERVER.gemini && (prov !== "claude" || !SERVER.claude)) : (gmKey && (prov !== "claude" || !clKey));
+  const aiKey = srvAI ? "server" : (useGemini ? gmKey : clKey), aiName = useGemini ? "Gemini" : "Claude";
+  if (SERVER.needsPassword && !SERVER.authed){ $("#pwd").showModal(); return; }
+  if (!SERVER.youtube && !ytKey){ setStatus("Add your YouTube API key first.", true); return openKeys(); }
   const go = $("#go"); go.disabled = true; go.textContent = "Working...";
   try{
     setStatus("Fetching video..."); prog(3);
@@ -457,8 +502,9 @@ $("#form").onsubmit = async e => {
     let ai = null, err = null;
     if (aiKey){
       setStatus(`${aiName} is reading the top ${Math.min(rows.length, MAX_TO_CLAUDE)} comments...`); prog(80);
-      try{ ai = await (useGemini ? gemini : claude)(buildPrompt(meta, rows, $("#focus").value.trim()), aiKey); }catch(x){ err = x.message; }
-      if (ai) ai._by = aiName;
+      const pr = buildPrompt(meta, rows, $("#focus").value.trim());
+      try{ ai = srvAI ? await serverAI(pr, useGemini ? "gemini" : "claude") : await (useGemini ? gemini : claude)(pr, aiKey); }catch(x){ err = x.message; }
+      if (ai && !ai._by) ai._by = aiName;
     }
     renderAI(ai, err);
     $("#out").style.display = "block";
@@ -471,6 +517,7 @@ $("#form").onsubmit = async e => {
 };
 
 if (!store.get("ytKey")) setStatus("First time here? Click API keys at the top to add your keys.");
+loadServer();
 }
 </script>
 </body>

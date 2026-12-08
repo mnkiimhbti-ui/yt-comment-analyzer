@@ -1,0 +1,6 @@
+{
+  "name": "yt-comment-analyzer",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" }
+}
