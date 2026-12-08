@@ -2,21 +2,34 @@
 
 Paste a YouTube link and get a breakdown of the comments: sentiment, themes, complaints, questions, requests, buying intent and action items. Works with English, Hindi and Hinglish.
 
-**Live page:** https://mnkiimhbti-ui.github.io/yt-comment-analyzer/
+## How it runs
 
-It's a single web page (`index.html`) hosted on GitHub Pages. Nothing to install, no server.
+* `index.html` is the page.
+* `api/` holds three small serverless functions that keep the API keys on the server, so the page works on any device with nothing to enter.
+* Hosted free on Vercel, deployed straight from this repo. Every push to `main` redeploys automatically.
 
-## Turn on GitHub Pages (one time)
+## Deploy on Vercel (one time)
 
-Repo **Settings**, then **Pages**. Under "Build and deployment", Source: **Deploy from a branch**, Branch: **main**, folder **/ (root)**. Save. The link is live in a minute or two.
+1. Go to vercel.com and sign up with GitHub.
+2. **Add New**, **Project**, import `yt-comment-analyzer`. Leave every build setting as it is.
+3. Before clicking Deploy, open **Environment Variables** and add:
+
+| Name | Value |
+|---|---|
+| `YOUTUBE_API_KEY` | your YouTube Data API v3 key |
+| `GEMINI_API_KEY` | your Gemini key from aistudio.google.com |
+| `APP_PASSWORD` | any password (recommended, so strangers can't use your quota) |
+| `ANTHROPIC_API_KEY` | optional, if you want Claude instead of Gemini |
+
+4. Click **Deploy**. You get a link like `yt-comment-analyzer.vercel.app`.
+
+To change a key later: Project, **Settings**, **Environment Variables**, edit, then **Deployments**, latest one, **Redeploy**.
 
 ## Keys
 
-Click **API keys** on the page. Keys are saved in your browser only (localStorage). They are never stored in this repo and are only sent to YouTube and Anthropic.
-
-* **YouTube Data API key (required)**: Google Cloud Console, create a project, enable "YouTube Data API v3", Credentials, Create credentials, API key. Free quota covers roughly 100k comments a day. Recommended: under the key's restrictions, set "Website restrictions" to `https://mnkiimhbti-ui.github.io/*` so nobody else can use it.
-* **Gemini API key (free)**: turns on the AI read. aistudio.google.com, Get API key. Free tier inputs may be used by Google to improve its products.
-* **Anthropic API key (optional)**: use Claude instead of Gemini. console.anthropic.com. Each run sends the top 600 comments by likes, a few cents per run.
+* **YouTube Data API key**: Google Cloud Console, create a project, enable "YouTube Data API v3", Credentials, Create credentials, API key. Free quota covers roughly 100k comments a day. Since the key now lives on the server, under its restrictions choose **API restrictions: YouTube Data API v3** (not website restrictions).
+* **Gemini API key (free)**: aistudio.google.com, Get API key. Free tier inputs may be used by Google to improve its products.
+* **Anthropic API key (optional)**: console.anthropic.com. A few cents per run.
 
 ## What you get
 
@@ -27,7 +40,12 @@ Click **API keys** on the page. Keys are saved in your browser only (localStorag
 * **Activity**: comments per day.
 * **All comments**: full table, downloadable as CSV.
 
+## Without the backend
+
+Opened somewhere without the `api/` functions (for example GitHub Pages), the page falls back to keys entered under **API keys** and saved in that browser.
+
 ## Notes
 
+* Only the top 600 comments by likes go to the AI.
 * The positive/negative tags outside the AI tab come from a quick word list. The AI read is the accurate one.
-* `app.py` is an older Streamlit version of the same tool, kept for running locally. The web page doesn't need it.
+* `streamlit-version/` is an older Streamlit build of the same tool, not used by the site.
