@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YT Comment Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f0f10);--ink:light-dark(#0f0f0f,#f1f1f1);--mute:light-dark(#606060,#aaa);--line:light-dark(#e5e5e5,#2a2a2c);--card:light-dark(#f7f7f8,#18181a);--red:#ff0033;--pos:#1a9e55;--neg:#e0342b;--neu:#8a8a8f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,16px)}
+header{border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:14px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px}
+.logo svg{flex:none}
+button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 16px;min-height:44px}
+button.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+button:disabled{opacity:.55;cursor:wait}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid color-mix(in srgb,var(--red) 50%,transparent);outline-offset:2px}
+input,textarea{font:inherit;font-size:16px;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+label{font-weight:600;font-size:14px;display:block;margin-bottom:6px}
+.hero{padding:clamp(28px,5vw,56px) 0 24px}
+h1{font-size:clamp(30px,4.5vw,46px);line-height:1.05;margin:0 0 8px;text-wrap:balance}
+h2{font-size:22px;margin:0 0 12px}
+h3{font-size:17px;margin:0 0 8px}
+.sub{color:var(--mute);margin:0 0 22px;max-width:62ch}
+.form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+.form .full{grid-column:1/-1}
+.row{display:flex;flex-wrap:wrap;gap:16px;align-items:center;color:var(--mute);font-size:14px}
+.row input[type=number]{width:110px;padding:8px 10px}
+.row input[type=checkbox]{width:auto}
+.status{margin-top:14px;min-height:24px;color:var(--mute)}
+.status.err{color:var(--neg)}
+.bar-prog{height:4px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px;display:none}
+.bar-prog i{display:block;height:100%;width:0;background:var(--red);transition:width .3s}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<header><div class="wrap">
+  <div class="logo"><svg width="34" height="24" viewBox="0 0 34 24" aria-hidden="true"><rect width="34" height="24" rx="6" fill="#ff0033"/><path d="M13 6.5v11l9.5-5.5z" fill="#fff"/></svg>Comment Analyzer</div>
+  <button id="keysBtn" type="button">API keys</button>
+</div></header>
+
+<style>
+dialog{border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);padding:24px;width:min(520px,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog .f{margin-bottom:16px}
+dialog small{color:var(--mute);display:block;margin-top:6px;font-size:13px}
+.dlg-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+</style>
+<dialog id="keys">
+  <h2>API keys</h2>
+  <p class="sub" style="margin-bottom:16px">Saved in this browser only. They never go into the GitHub repo and are sent only to YouTube and Anthropic.</p>
+  <div class="f"><label for="ytKey">YouTube Data API key (required)</label><input id="ytKey" type="password" autocomplete="off" placeholder="AIza...">
+    <small>Google Cloud Console: new project, enable "YouTube Data API v3", Credentials, Create API key.</small></div>
+  <div class="f"><label for="clKey">Anthropic API key (for the AI read)</label><input id="clKey" type="password" autocomplete="off" placeholder="sk-ant-...">
+    <small>console.anthropic.com. Without it you still get top comments, questions, keywords and activity.</small></div>
+  <div class="dlg-actions"><button type="button" id="keysClear">Clear keys</button><button type="button" class="primary" id="keysSave">Save</button></div>
+</dialog>
+
+<section class="hero"><div class="wrap">
+  <h1>What is the comment section saying?</h1>
+  <p class="sub">Paste a YouTube link. The page pulls the comments and Claude reads them for themes, sentiment, complaints, questions and buying intent. Works with Hindi and Hinglish.</p>
+  <form id="form" class="form">
+    <div><label for="url">YouTube link</label><input id="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" required></div>
+    <button class="primary" id="go" type="submit">Analyze</button>
+    <div class="full"><label for="focus">Anything specific you want to know? (optional)</label><input id="focus" placeholder="e.g. Do people trust the brand being promoted? What do they think of the price?"></div>
+    <div class="full row">
+      <span>Max comments <input id="limit" type="number" min="100" max="10000" step="100" value="1000" aria-label="Max comments"></span>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0"><input id="replies" type="checkbox"> Include replies</label>
+    </div>
+  </form>
+  <div class="bar-prog" id="prog"><i></i></div>
+  <div class="status" id="status" role="status"></div>
+</div></section>
+
+<style>
+#out{display:none;padding-bottom:64px}
+.vid{display:flex;gap:18px;align-items:center;padding:18px 0;border-top:1px solid var(--line)}
+.vid img{width:168px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;flex:none;background:var(--card)}
+.vid .t{font-weight:800;font-size:20px;line-height:1.2}
+.vid .m{color:var(--mute);font-size:14px;margin-top:4px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0 24px}
+.kpi{background:var(--card);border-radius:12px;padding:14px 16px}
+.kpi b{display:block;font-size:clamp(22px,3vw,30px);line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--mute);font-size:13px}
+.tabs{display:flex;gap:6px;overflow-x:auto;border-bottom:1px solid var(--line);margin-bottom:22px}
+.tabs button{flex:none;border:0;border-bottom:3px solid transparent;border-radius:0;background:none;padding:10px 14px;white-space:nowrap;color:var(--mute);font-weight:600}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--red)}
+.pane{display:none}.pane.on{display:block}
+@media(max-width:600px){.vid img{width:110px}.vid .t{font-size:17px}}
+</style>
+<section id="out"><div class="wrap">
+  <div class="vid" id="vid"></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-p="ai" aria-selected="true">AI read</button>
+    <button role="tab" data-p="top">Top comments</button>
+    <button role="tab" data-p="qs">Questions</button>
+    <button role="tab" data-p="kw">Keywords</button>
+    <button role="tab" data-p="time">Activity</button>
+    <button role="tab" data-p="raw">All comments</button>
+  </div>
+
+<style>
+.summary{font-size:18px;max-width:75ch;margin:0 0 20px}
+.pill{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:99px;color:#fff;background:var(--neu);vertical-align:2px}
+.pill.positive{background:var(--pos)}.pill.negative{background:var(--neg)}.pill.mixed{background:#d08a00}
+.split{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:6px 0 4px;max-width:560px}
+.split i{display:block}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-bottom:24px}
+.theme{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr) 52px;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.theme .tr{height:10px;background:var(--line);border-radius:5px;overflow:hidden}.theme .tr i{display:block;height:100%}
+.theme .pct{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.theme .desc{grid-column:1/-1;color:var(--mute);font-size:15px}
+.theme q{display:block;margin-top:4px;font-style:italic;color:var(--ink)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:26px}
+.box{background:var(--card);border-radius:14px;padding:18px 20px}
+.box ul{margin:0;padding-left:20px}.box li{margin-bottom:6px}
+.answer{border-left:4px solid var(--red);background:var(--card);padding:14px 18px;border-radius:0 12px 12px 0;margin-bottom:22px}
+@media(max-width:600px){.theme{grid-template-columns:minmax(0,1fr) 48px}.theme .tr{grid-column:1/-1;grid-row:2}}
+</style>
+  <div class="pane on" id="p-ai"></div>
+
+<style>
+.clist{display:grid;gap:10px}
+.c{background:var(--card);border-radius:12px;padding:12px 14px}
+.c .h{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-bottom:4px}
+.c .h b{color:var(--ink)}
+.c p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:22px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+</style>
+  <div class="pane" id="p-top"></div>
+  <div class="pane" id="p-qs"></div>
+
+<style>
+.hbar{display:grid;grid-template-columns:minmax(0,160px) minmax(0,1fr) 44px;gap:10px;align-items:center;font-size:14px;padding:3px 0}
+.hbar .tr{height:12px;background:var(--line);border-radius:6px;overflow:hidden}.hbar .tr i{display:block;height:100%;background:var(--red)}
+.hbar .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute)}
+.hbar .w{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+  <div class="pane" id="p-kw"></div>
+
+<style>
+.vol{display:flex;align-items:flex-end;gap:2px;height:220px;border-bottom:1px solid var(--line);padding-top:10px}
+.vol i{flex:1;background:var(--red);border-radius:3px 3px 0 0;min-height:1px;position:relative}
+.vol i:hover{opacity:.75}
+.volx{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-top:6px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th,.tbl td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl td.n,.tbl th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.tools{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+.tools input{max-width:360px}
+.note{color:var(--mute);font-size:13px;margin:10px 0}
+</style>
+  <div class="pane" id="p-time"></div>
+  <div class="pane" id="p-raw"></div>
+</div></section>
+
+<script>
+{
+const MODEL = "claude-sonnet-5-5";
+const MAX_TO_CLAUDE = 600;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => Number(n || 0).toLocaleString("en-IN");
+const store = {get(k){try{return localStorage.getItem(k)||""}catch(e){return ""}}, set(k,v){try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}};
+
+/* ---------- keys dialog ---------- */
+const dlg = $("#keys");
+const openKeys = () => { $("#ytKey").value = store.get("ytKey"); $("#clKey").value = store.get("clKey"); dlg.showModal(); };
+$("#keysBtn").onclick = openKeys;
+$("#keysSave").onclick = () => { store.set("ytKey", $("#ytKey").value.trim()); store.set("clKey", $("#clKey").value.trim()); dlg.close(); setStatus("Keys saved in this browser."); };
+$("#keysClear").onclick = () => { store.set("ytKey",""); store.set("clKey",""); $("#ytKey").value=""; $("#clKey").value=""; };
+
+/* ---------- helpers ---------- */
+function videoId(u){
+  u = u.trim();
+  if (/^[\w-]{11}$/.test(u)) return u;
+  try{
+    const p = new URL(u.includes("://") ? u : "https://" + u);
+    const h = p.hostname.replace(/^(www|m|music)\./, "");
+    if (h === "youtu.be") return p.pathname.slice(1, 12) || null;
+    if (h.endsWith("youtube.com")){
+      if (p.pathname === "/watch") return p.searchParams.get("v");
+      const m = p.pathname.match(/^\/(shorts|embed|live|v)\/([\w-]{11})/);
+      if (m) return m[2];
+    }
+  }catch(e){}
+  return null;
+}
+function setStatus(msg, err){ const s = $("#status"); s.textContent = msg; s.className = "status" + (err ? " err" : ""); }
+function prog(pct){ const p = $("#prog"); p.style.display = pct == null ? "none" : "block"; p.firstElementChild.style.width = (pct||0) + "%"; }
+
+/* light lexicon sentiment (English + Hinglish); the AI read is the real judge */
+const POS = "good great awesome amazing love loved best nice excellent superb perfect helpful useful informative thanks thank thankyou beautiful brilliant fantastic wonderful cool fire legend legendary masterpiece outstanding impressive favourite favorite enjoyed enjoy happy wow mast badhiya badiya accha acha achha zabardast jabardast shandaar shandar kamaal kamal mazedaar maza mazza bhadiya osm op lit".split(" ");
+const NEG = "bad worst terrible awful hate hated boring waste useless poor fake scam fraud disappointed disappointing trash garbage stupid annoying cringe misleading clickbait wrong problem issue broken sucks sad angry overpriced expensive bekar bekaar bakwas bakwaas ghatiya faltu bura jhooth jhoot dhokha chutiya bkwas".split(" ");
+const POSS = new Set(POS), NEGS = new Set(NEG), NOT = new Set(["not","no","never","nahi","nhi","dont","don't","isn't","wasn't"]);
+function sentiment(t){
+  const w = t.toLowerCase().match(/[a-z']+/g) || []; let s = 0;
+  w.forEach((x,i) => { const f = NOT.has(w[i-1]) ? -1 : 1; if (POSS.has(x)) s += f; else if (NEGS.has(x)) s -= f; });
+  if (/[😍❤️🔥👏😂🥰💯👍🙏]/u.test(t)) s += 1;
+  if (/[😡👎🤮😠💩]/u.test(t)) s -= 1;
+  return s > 0 ? "Positive" : s < 0 ? "Negative" : "Neutral";
+}
+const STOP = new Set(("a an the and or but if then so to of in on at for from by with about as is are was were be been being i me my we our you your he she it its they them their this that these those there here what which who whom when where why how all any both each few more most other some such no nor not only own same than too very can will just should now do does did have has had am would could also get got like one really much even still im dont cant ive youre thats it's i'm don't can't i've you're that's u ur pls plz video videos channel watch watching bro sir bhai hai ki ka ke ko se ne bhi hi to na ho kya ye yeh wo woh aur par mein me main tha thi the hain hu hoon kar karo kiya raha rahe rha nahi nhi ek koi kuch sab apne apna aap tum hum mera meri mere tera teri unka uska jo jab tab ab bas toh hota hoti please").split(" "));
+const QRE = /\?|\b(how|kaise|kab|kya|kahan|where|when|why|which)\b/i;
+
+/* ---------- YouTube ---------- */
+async function yt(path, params, key){
+  const q = new URLSearchParams({...params, key});
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/${path}?${q}`);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok){
+    const reason = j?.error?.errors?.[0]?.reason || "";
+    if (reason === "commentsDisabled") throw new Error("Comments are turned off on this video.");
+    if (reason === "quotaExceeded") throw new Error("YouTube API daily quota used up. It resets at midnight Pacific time.");
+    throw new Error(j?.error?.message || `YouTube returned ${r.status}`);
+  }
+  return j;
+}
+async function fetchAll(id, key, limit, withReplies){
+  const v = await yt("videos", {part:"snippet,statistics", id}, key);
+  if (!v.items?.length) throw new Error("Video not found. It may be private or removed.");
+  const sn = v.items[0].snippet, st = v.items[0].statistics || {};
+  const meta = {title: sn.title, channel: sn.channelTitle, published: sn.publishedAt, thumb: sn.thumbnails?.medium?.url,
+    views: +st.viewCount || 0, likes: +st.likeCount || 0, comments: +st.commentCount || 0};
+  const rows = []; let token = "";
+  const target = Math.min(limit, meta.comments || limit);
+  while (rows.length < limit){
+    const p = {part:"snippet,replies", videoId:id, maxResults:100, order:"relevance", textFormat:"plainText"};
+    if (token) p.pageToken = token;
+    const j = await yt("commentThreads", p, key);
+    for (const it of j.items || []){
+      const s = it.snippet.topLevelComment.snippet;
+      rows.push({author:s.authorDisplayName, text:s.textDisplay || "", likes:s.likeCount || 0, replies:it.snippet.totalReplyCount || 0, published:s.publishedAt, reply:false});
+      if (withReplies) for (const r of it.replies?.comments || []){
+        const x = r.snippet; rows.push({author:x.authorDisplayName, text:x.textDisplay || "", likes:x.likeCount || 0, replies:0, published:x.publishedAt, reply:true});
+      }
+    }
+    setStatus(`Pulled ${fmt(rows.length)} comments...`); prog(Math.min(70, rows.length / target * 70));
+    token = j.nextPageToken; if (!token) break;
+  }
+  return {meta, rows: rows.slice(0, limit)};
+}
+
+/* ---------- Claude ---------- */
+function buildPrompt(meta, rows, focus){
+  const top = [...rows].sort((a,b) => b.likes - a.likes).slice(0, MAX_TO_CLAUDE);
+  const lines = top.map(r => `[${r.likes}] ` + r.text.replace(/\s+/g, " ").slice(0, 400)).join("\n");
+  return `You are analysing YouTube comments for a marketer who wants to know what the audience thinks.
+Comments may be in English, Hindi, Hinglish or other languages. Read them in their original language.
+
+Video: ${meta.title}
+Channel: ${meta.channel}
+${focus ? `The user specifically wants to know: ${focus}\nAdd a key "focus_answer" with a direct, specific answer.\n` : ""}
+Below are ${top.length} comments (top by likes), one per line, as [likes] text.
+
+${lines}
+
+Return ONLY valid JSON, no prose around it, in this shape:
+{
+  "summary": "3-4 sentence read of the overall audience reaction",
+  "overall_sentiment": "positive | mixed | negative",
+  "sentiment_split": {"positive": int_pct, "neutral": int_pct, "negative": int_pct},
+  "themes": [{"theme": "short name", "share_pct": int, "sentiment": "positive|mixed|negative", "what_people_say": "1-2 sentences", "example": "one real comment, verbatim, under 30 words"}],
+  "praise": [], "complaints": [], "questions": [], "requests": [],
+  "purchase_intent": "what comments reveal about buying interest, brand mentions, price talk; 'none seen' if none",
+  "notable": [], "action_items": []
+}
+Give 4-8 themes sorted by share. Lists hold the 3-7 strongest points each, as short strings. Base everything on the comments; do not invent. Do not use em dashes.`;
+}
+async function claude(prompt, key){
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json", "anthropic-dangerous-direct-browser-access": "true"},
+    body: JSON.stringify({model: MODEL, max_tokens: 4000, messages: [{role: "user", content: prompt}]})
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error?.message || `Anthropic returned ${r.status}`);
+  const text = (j.content || []).filter(b => b.type === "text").map(b => b.text).join("");
+  const m = text.match(/\{[\s\S]*\}/);
+  return JSON.parse(m ? m[0] : text);
+}
+
+/* ---------- render ---------- */
+let DATA = null;
+const COL = {Positive:"var(--pos)", Neutral:"var(--neu)", Negative:"var(--neg)"};
+const card = r => `<div class="c"><div class="h"><b>${esc(r.author)}</b><span>👍 ${fmt(r.likes)}</span>${r.replies ? `<span>💬 ${fmt(r.replies)}</span>` : ""}<span><i class="dot" style="background:${COL[r.s]}"></i>${r.s}</span></div><p>${esc(r.text)}</p></div>`;
+
+function renderHead(meta, rows, vid){
+  $("#vid").innerHTML = `${meta.thumb ? `<img alt="" src="${esc(meta.thumb)}">` : ""}<div><div class="t">${esc(meta.title)}</div>
+    <div class="m">${esc(meta.channel)} · ${fmt(meta.views)} views · ${fmt(meta.likes)} likes · <a href="https://www.youtube.com/watch?v=${esc(vid)}" target="_blank" rel="noopener">Open on YouTube</a></div></div>`;
+  const qs = rows.filter(r => r.q).length;
+  const k = [["Comments analysed", fmt(rows.length)], ["Comments on video", fmt(meta.comments)], ["Questions asked", fmt(qs)], ["Likes on comments", fmt(rows.reduce((a,r) => a + r.likes, 0))]];
+  $("#kpis").innerHTML = k.map(([l,v]) => `<div class="kpi"><b>${v}</b><span>${l}</span></div>`).join("");
+}
+
+function renderAI(ai, err){
+  const p = $("#p-ai");
+  if (err){ p.innerHTML = `<p class="note" style="color:var(--neg)">AI read failed: ${esc(err)}</p><p class="note">The other tabs still work.</p>`; return; }
+  if (!ai){ p.innerHTML = `<div class="box"><h3>Turn on the AI read</h3><p style="margin:0">Add an Anthropic key under <b>API keys</b> and analyze again to get themes, complaints, recurring questions, requests and action items.</p></div>`; return; }
+  const sp = ai.sentiment_split || {};
+  const list = (t, a) => `<div class="box"><h3>${t}</h3>${(a && a.length) ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="note" style="margin:0">Nothing stood out.</p>`}</div>`;
+  const tc = s => s === "positive" ? "var(--pos)" : s === "negative" ? "var(--neg)" : "#d08a00";
+  p.innerHTML = `
+    ${ai.focus_answer ? `<div class="answer"><b>Your question:</b> ${esc(ai.focus_answer)}</div>` : ""}
+    <p class="summary"><span class="pill ${esc(ai.overall_sentiment)}">${esc((ai.overall_sentiment || "").replace(/^./, c => c.toUpperCase()))}</span> ${esc(ai.summary)}</p>
+    <div class="split"><i style="width:${+sp.positive||0}%;background:var(--pos)"></i><i style="width:${+sp.neutral||0}%;background:var(--neu)"></i><i style="width:${+sp.negative||0}%;background:var(--neg)"></i></div>
+    <div class="legend"><span>Positive ${+sp.positive||0}%</span><span>Neutral ${+sp.neutral||0}%</span><span>Negative ${+sp.negative||0}%</span></div>
+    <h2>Themes</h2>
+    ${(ai.themes || []).map(t => `<div class="theme"><b>${esc(t.theme)}</b><div class="tr"><i style="width:${Math.min(100, +t.share_pct||0)}%;background:${tc(t.sentiment)}"></i></div><span class="pct">${+t.share_pct||0}%</span>
+      <div class="desc">${esc(t.what_people_say)}${t.example ? `<q>${esc(t.example)}</q>` : ""}</div></div>`).join("")}
+    <div class="grid2">
+      ${list("What people like", ai.praise)}${list("Complaints", ai.complaints)}
+      ${list("Recurring questions", ai.questions)}${list("Requests and ideas", ai.requests)}
+      <div class="box"><h3>Purchase intent and brand talk</h3><p style="margin:0">${esc(ai.purchase_intent)}</p></div>
+      ${list("Notable", ai.notable)}
+    </div>
+    <div class="grid2">${list("Action items", ai.action_items)}</div>
+    <div class="tools" style="margin-top:18px"><button type="button" id="copyAI">Copy report as text</button></div>`;
+  $("#copyAI").onclick = async e => {
+    const L = (t,a) => a?.length ? `\n${t}\n` + a.map(x => "  * " + x).join("\n") : "";
+    const txt = `${DATA.meta.title}\n\n${ai.focus_answer ? "Your question: " + ai.focus_answer + "\n\n" : ""}Overall: ${ai.overall_sentiment}. ${ai.summary}\n\nThemes\n` +
+      (ai.themes||[]).map(t => `  * ${t.theme} (${t.share_pct}%, ${t.sentiment}): ${t.what_people_say}`).join("\n") +
+      L("What people like", ai.praise) + L("Complaints", ai.complaints) + L("Recurring questions", ai.questions) + L("Requests and ideas", ai.requests) +
+      `\n\nPurchase intent: ${ai.purchase_intent}` + L("Notable", ai.notable) + L("Action items", ai.action_items);
+    try{ await navigator.clipboard.writeText(txt); e.target.textContent = "Copied"; }catch(x){ e.target.textContent = "Copy blocked by browser"; }
+  };
+}
+
+function renderTop(rows){
+  const by = (f, k, n=15) => rows.filter(f).sort((a,b) => b[k] - a[k]).slice(0, n);
+  $("#p-top").innerHTML = `<p class="note">Positive and negative tags here use a quick word list, so read the AI tab for the full picture.</p>
+    <div class="cols"><div><h3>Most liked</h3><div class="clist">${by(() => true, "likes").map(card).join("")}</div></div>
+    <div><h3>Most discussed (replies)</h3><div class="clist">${by(r => r.replies > 0, "replies").map(card).join("") || '<p class="note">No replies yet.</p>'}</div></div></div>
+    <div class="cols" style="margin-top:28px"><div><h3>Top positive</h3><div class="clist">${by(r => r.s === "Positive", "likes", 10).map(card).join("") || '<p class="note">None tagged.</p>'}</div></div>
+    <div><h3>Top negative</h3><div class="clist">${by(r => r.s === "Negative", "likes", 10).map(card).join("") || '<p class="note">None tagged.</p>'}</div></div></div>`;
+}
+
+function renderQs(rows){
+  const q = rows.filter(r => r.q).sort((a,b) => b.likes - a.likes);
+  $("#p-qs").innerHTML = `<p class="note">${fmt(q.length)} comments read like questions, most liked first.</p><div class="clist">${q.slice(0, 200).map(card).join("") || '<p class="note">No questions found.</p>'}</div>`;
+}
+
+function terms(rows){
+  const w = new Map(), b = new Map();
+  for (const r of rows){
+    const t = (r.text.toLowerCase().match(/[a-zऀ-ॿ']{3,}/g) || []).filter(x => !STOP.has(x));
+    new Set(t).forEach(x => w.set(x, (w.get(x)||0) + 1));
+    new Set(t.slice(1).map((x,i) => t[i] + " " + x)).forEach(x => b.set(x, (b.get(x)||0) + 1));
+  }
+  const top = (m, n) => [...m].sort((a,b) => b[1] - a[1]).slice(0, n);
+  return [top(w, 25), top(b, 20).filter(x => x[1] > 2)];
+}
+function hbars(list){
+  const max = list[0]?.[1] || 1;
+  return list.map(([k,v]) => `<div class="hbar"><span class="w" title="${esc(k)}">${esc(k)}</span><div class="tr"><i style="width:${v/max*100}%"></i></div><span class="n">${fmt(v)}</span></div>`).join("");
+}
+function renderKw(rows){
+  const [w, b] = terms(rows);
+  $("#p-kw").innerHTML = `<div class="tools"><input id="kwq" placeholder="Search comments for a word or brand"><span class="note" id="kwn"></span></div><div class="clist" id="kwr" style="margin-bottom:24px"></div>
+    <div class="cols"><div><h3>Most-used words</h3><p class="note">Number of comments using each word.</p>${hbars(w)}</div>
+    <div><h3>Common phrases</h3>${b.length ? hbars(b) : '<p class="note">No repeated phrases.</p>'}</div></div>`;
+  $("#kwq").oninput = e => {
+    const q = e.target.value.trim().toLowerCase();
+    if (!q){ $("#kwr").innerHTML = ""; $("#kwn").textContent = ""; return; }
+    const hits = rows.filter(r => r.text.toLowerCase().includes(q)).sort((a,b) => b.likes - a.likes);
+    const pos = hits.filter(r => r.s === "Positive").length, neg = hits.filter(r => r.s === "Negative").length;
+    $("#kwn").textContent = `${fmt(hits.length)} comments mention it · ${pos} positive · ${neg} negative`;
+    $("#kwr").innerHTML = hits.slice(0, 50).map(card).join("");
+  };
+}
+
+function renderTime(rows){
+  const days = new Map();
+  rows.forEach(r => { if (r.published){ const d = r.published.slice(0,10); days.set(d, (days.get(d)||0) + 1); } });
+  const ks = [...days.keys()].sort();
+  if (!ks.length){ $("#p-time").innerHTML = '<p class="note">No dates available.</p>'; return; }
+  const all = []; for (let d = new Date(ks[0] + "T00:00:00Z"); d <= new Date(ks.at(-1) + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 1)) all.push(d.toISOString().slice(0,10));
+  let series = all.map(d => [d, days.get(d) || 0]);
+  if (series.length > 120){ const wk = new Map(); series.forEach(([d,n],i) => { const k = series[i - i % 7][0]; wk.set(k, (wk.get(k)||0) + n); }); series = [...wk]; }
+  const max = Math.max(...series.map(x => x[1]));
+  const peak = series.find(x => x[1] === max);
+  const s = {Positive:0, Neutral:0, Negative:0}; rows.forEach(r => s[r.s]++);
+  $("#p-time").innerHTML = `<h3>Comments over time${series.length < all.length ? " (weekly)" : ""}</h3><p class="note">Busiest: ${esc(peak[0])} with ${fmt(peak[1])} comments. Based on the comments pulled, not every comment on the video.</p>
+    <div class="vol">${series.map(([d,n]) => `<i style="height:${n/max*100}%" title="${esc(d)}: ${n}"></i>`).join("")}</div>
+    <div class="volx"><span>${esc(series[0][0])}</span><span>${esc(series.at(-1)[0])}</span></div>
+    <h3 style="margin-top:28px">Quick word-list tone</h3>
+    ${hbars(Object.entries(s))}
+    <p class="note">Rough tagging from a word list. The AI read is far more accurate, especially for Hinglish.</p>`;
+}
+
+function renderRaw(rows, vid){
+  $("#p-raw").innerHTML = `<div class="tools"><button type="button" id="csv">Download CSV</button><span class="note">${fmt(rows.length)} comments, sorted by likes. Table shows the first 500.</span></div>
+    <div class="scroll"><table class="tbl"><thead><tr><th class="n">Likes</th><th class="n">Replies</th><th>Tone</th><th>Author</th><th>Comment</th></tr></thead><tbody>
+    ${[...rows].sort((a,b) => b.likes - a.likes).slice(0, 500).map(r => `<tr><td class="n">${fmt(r.likes)}</td><td class="n">${fmt(r.replies)}</td><td>${r.s}</td><td>${esc(r.author)}</td><td>${esc(r.text)}</td></tr>`).join("")}
+    </tbody></table></div>`;
+  $("#csv").onclick = () => {
+    const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = "﻿author,likes,replies,published,is_reply,is_question,tone,text\n" + rows.map(r => [r.author, r.likes, r.replies, r.published, r.reply, r.q, r.s, r.text].map(q).join(",")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"})); a.download = `${vid}_comments.csv`; a.click();
+  };
+}
+
+/* ---------- tabs ---------- */
+$("#tabs").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#tabs button").forEach(x => x.setAttribute("aria-selected", x === b));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "p-" + b.dataset.p));
+};
+
+/* ---------- run ---------- */
+$("#form").onsubmit = async e => {
+  e.preventDefault();
+  const vid = videoId($("#url").value);
+  if (!vid) return setStatus("That doesn't look like a YouTube video link.", true);
+  const ytKey = store.get("ytKey"), clKey = store.get("clKey");
+  if (!ytKey){ setStatus("Add your YouTube API key first.", true); return openKeys(); }
+  const go = $("#go"); go.disabled = true; go.textContent = "Working...";
+  try{
+    setStatus("Fetching video..."); prog(3);
+    const {meta, rows} = await fetchAll(vid, ytKey, Math.max(100, +$("#limit").value || 1000), $("#replies").checked);
+    if (!rows.length) throw new Error("No comments found on this video.");
+    rows.forEach(r => { r.s = sentiment(r.text); r.q = QRE.test(r.text); });
+    DATA = {meta, rows, vid};
+    renderHead(meta, rows, vid); renderTop(rows); renderQs(rows); renderKw(rows); renderTime(rows); renderRaw(rows, vid);
+    let ai = null, err = null;
+    if (clKey){
+      setStatus(`Claude is reading the top ${Math.min(rows.length, MAX_TO_CLAUDE)} comments...`); prog(80);
+      try{ ai = await claude(buildPrompt(meta, rows, $("#focus").value.trim()), clKey); }catch(x){ err = x.message; }
+    }
+    renderAI(ai, err);
+    $("#out").style.display = "block";
+    document.querySelector('#tabs button[data-p="ai"]').click();
+    $("#out").scrollIntoView({behavior: "smooth"});
+    setStatus(`Done. ${fmt(rows.length)} comments analysed.`);
+  }catch(x){
+    setStatus(x.message === "Failed to fetch" ? "Network error. Check your connection, or whether your API key is restricted to another website." : x.message, true);
+  }finally{ prog(null); go.disabled = false; go.textContent = "Analyze"; }
+};
+
+if (!store.get("ytKey")) setStatus("First time here? Click API keys at the top to add your keys.");
+}
+</script>
+</body>
+</html>
