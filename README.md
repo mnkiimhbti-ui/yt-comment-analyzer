@@ -15,7 +15,8 @@ Repo **Settings**, then **Pages**. Under "Build and deployment", Source: **Deplo
 Click **API keys** on the page. Keys are saved in your browser only (localStorage). They are never stored in this repo and are only sent to YouTube and Anthropic.
 
 * **YouTube Data API key (required)**: Google Cloud Console, create a project, enable "YouTube Data API v3", Credentials, Create credentials, API key. Free quota covers roughly 100k comments a day. Recommended: under the key's restrictions, set "Website restrictions" to `https://mnkiimhbti-ui.github.io/*` so nobody else can use it.
-* **Anthropic API key (optional)**: turns on the AI read. Get one at console.anthropic.com. Each run sends the top 600 comments by likes, which costs a few cents.
+* **Gemini API key (free)**: turns on the AI read. aistudio.google.com, Get API key. Free tier inputs may be used by Google to improve its products.
+* **Anthropic API key (optional)**: use Claude instead of Gemini. console.anthropic.com. Each run sends the top 600 comments by likes, a few cents per run.
 
 ## What you get
 

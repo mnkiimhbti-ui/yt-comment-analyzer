@@ -58,14 +58,18 @@ dialog small{color:var(--mute);display:block;margin-top:6px;font-size:13px}
   <p class="sub" style="margin-bottom:16px">Saved in this browser only. They never go into the GitHub repo and are sent only to YouTube and Anthropic.</p>
   <div class="f"><label for="ytKey">YouTube Data API key (required)</label><input id="ytKey" type="password" autocomplete="off" placeholder="AIza...">
     <small>Google Cloud Console: new project, enable "YouTube Data API v3", Credentials, Create API key.</small></div>
-  <div class="f"><label for="clKey">Anthropic API key (for the AI read)</label><input id="clKey" type="password" autocomplete="off" placeholder="sk-ant-...">
-    <small>console.anthropic.com. Without it you still get top comments, questions, keywords and activity.</small></div>
+  <div class="f"><label for="gmKey">Gemini API key (free, for the AI read)</label><input id="gmKey" type="password" autocomplete="off" placeholder="AIza...">
+    <small>aistudio.google.com, Get API key. Free tier is enough for this tool.</small></div>
+  <div class="f"><label for="clKey">Anthropic API key (optional, instead of Gemini)</label><input id="clKey" type="password" autocomplete="off" placeholder="sk-ant-...">
+    <small>console.anthropic.com. Without any AI key you still get top comments, questions, keywords and activity.</small></div>
+  <div class="f"><label for="prov">Use for the AI read</label><select id="prov" style="font:inherit;font-size:16px;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)"><option value="gemini">Gemini</option><option value="claude">Claude</option></select>
+    <small>Only matters if you add both keys.</small></div>
   <div class="dlg-actions"><button type="button" id="keysClear">Clear keys</button><button type="button" class="primary" id="keysSave">Save</button></div>
 </dialog>
 
 <section class="hero"><div class="wrap">
   <h1>What is the comment section saying?</h1>
-  <p class="sub">Paste a YouTube link. The page pulls the comments and Claude reads them for themes, sentiment, complaints, questions and buying intent. Works with Hindi and Hinglish.</p>
+  <p class="sub">Paste a YouTube link. The page pulls the comments and AI reads them for themes, sentiment, complaints, questions and buying intent. Works with Hindi and Hinglish.</p>
   <form id="form" class="form">
     <div><label for="url">YouTube link</label><input id="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" required></div>
     <button class="primary" id="go" type="submit">Analyze</button>
@@ -167,6 +171,7 @@ dialog small{color:var(--mute);display:block;margin-top:6px;font-size:13px}
 <script>
 {
 const MODEL = "claude-sonnet-5-5";
+const GEMINI_MODEL = "gemini-3.5-flash";
 const MAX_TO_CLAUDE = 600;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -175,10 +180,10 @@ const store = {get(k){try{return localStorage.getItem(k)||""}catch(e){return ""}
 
 /* ---------- keys dialog ---------- */
 const dlg = $("#keys");
-const openKeys = () => { $("#ytKey").value = store.get("ytKey"); $("#clKey").value = store.get("clKey"); dlg.showModal(); };
+const openKeys = () => { $("#ytKey").value = store.get("ytKey"); $("#clKey").value = store.get("clKey"); $("#gmKey").value = store.get("gmKey"); $("#prov").value = store.get("prov") || "gemini"; dlg.showModal(); };
 $("#keysBtn").onclick = openKeys;
-$("#keysSave").onclick = () => { store.set("ytKey", $("#ytKey").value.trim()); store.set("clKey", $("#clKey").value.trim()); dlg.close(); setStatus("Keys saved in this browser."); };
-$("#keysClear").onclick = () => { store.set("ytKey",""); store.set("clKey",""); $("#ytKey").value=""; $("#clKey").value=""; };
+$("#keysSave").onclick = () => { store.set("ytKey", $("#ytKey").value.trim()); store.set("clKey", $("#clKey").value.trim()); store.set("gmKey", $("#gmKey").value.trim()); store.set("prov", $("#prov").value); dlg.close(); setStatus("Keys saved in this browser."); };
+$("#keysClear").onclick = () => { store.set("ytKey",""); store.set("clKey",""); store.set("gmKey",""); $("#ytKey").value=""; $("#clKey").value=""; $("#gmKey").value=""; };
 
 /* ---------- helpers ---------- */
 function videoId(u){
@@ -290,6 +295,20 @@ async function claude(prompt, key){
   return JSON.parse(m ? m[0] : text);
 }
 
+async function gemini(prompt, key){
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+    method: "POST",
+    headers: {"x-goog-api-key": key, "content-type": "application/json"},
+    body: JSON.stringify({contents: [{role: "user", parts: [{text: prompt}]}], generationConfig: {responseMimeType: "application/json", maxOutputTokens: 8000}})
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error?.message || `Gemini returned ${r.status}`);
+  const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+  if (!text) throw new Error("Gemini returned an empty answer" + (j.candidates?.[0]?.finishReason ? ` (${j.candidates[0].finishReason})` : "") + ".");
+  const m = text.match(/\{[\s\S]*\}/);
+  return JSON.parse(m ? m[0] : text);
+}
+
 /* ---------- render ---------- */
 let DATA = null;
 const COL = {Positive:"var(--pos)", Neutral:"var(--neu)", Negative:"var(--neg)"};
@@ -306,7 +325,7 @@ function renderHead(meta, rows, vid){
 function renderAI(ai, err){
   const p = $("#p-ai");
   if (err){ p.innerHTML = `<p class="note" style="color:var(--neg)">AI read failed: ${esc(err)}</p><p class="note">The other tabs still work.</p>`; return; }
-  if (!ai){ p.innerHTML = `<div class="box"><h3>Turn on the AI read</h3><p style="margin:0">Add an Anthropic key under <b>API keys</b> and analyze again to get themes, complaints, recurring questions, requests and action items.</p></div>`; return; }
+  if (!ai){ p.innerHTML = `<div class="box"><h3>Turn on the AI read</h3><p style="margin:0">Add a free Gemini key (or an Anthropic key) under <b>API keys</b> and analyze again to get themes, complaints, recurring questions, requests and action items.</p></div>`; return; }
   const sp = ai.sentiment_split || {};
   const list = (t, a) => `<div class="box"><h3>${t}</h3>${(a && a.length) ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="note" style="margin:0">Nothing stood out.</p>`}</div>`;
   const tc = s => s === "positive" ? "var(--pos)" : s === "negative" ? "var(--neg)" : "#d08a00";
@@ -325,7 +344,7 @@ function renderAI(ai, err){
       ${list("Notable", ai.notable)}
     </div>
     <div class="grid2">${list("Action items", ai.action_items)}</div>
-    <div class="tools" style="margin-top:18px"><button type="button" id="copyAI">Copy report as text</button></div>`;
+    <div class="tools" style="margin-top:18px"><button type="button" id="copyAI">Copy report as text</button><span class="note">AI read by ${esc(ai._by || "")}</span></div>`;
   $("#copyAI").onclick = async e => {
     const L = (t,a) => a?.length ? `\n${t}\n` + a.map(x => "  * " + x).join("\n") : "";
     const txt = `${DATA.meta.title}\n\n${ai.focus_answer ? "Your question: " + ai.focus_answer + "\n\n" : ""}Overall: ${ai.overall_sentiment}. ${ai.summary}\n\nThemes\n` +
@@ -423,7 +442,9 @@ $("#form").onsubmit = async e => {
   e.preventDefault();
   const vid = videoId($("#url").value);
   if (!vid) return setStatus("That doesn't look like a YouTube video link.", true);
-  const ytKey = store.get("ytKey"), clKey = store.get("clKey");
+  const ytKey = store.get("ytKey"), clKey = store.get("clKey"), gmKey = store.get("gmKey");
+  const useGemini = gmKey && (store.get("prov") !== "claude" || !clKey);
+  const aiKey = useGemini ? gmKey : clKey, aiName = useGemini ? "Gemini" : "Claude";
   if (!ytKey){ setStatus("Add your YouTube API key first.", true); return openKeys(); }
   const go = $("#go"); go.disabled = true; go.textContent = "Working...";
   try{
@@ -434,9 +455,10 @@ $("#form").onsubmit = async e => {
     DATA = {meta, rows, vid};
     renderHead(meta, rows, vid); renderTop(rows); renderQs(rows); renderKw(rows); renderTime(rows); renderRaw(rows, vid);
     let ai = null, err = null;
-    if (clKey){
-      setStatus(`Claude is reading the top ${Math.min(rows.length, MAX_TO_CLAUDE)} comments...`); prog(80);
-      try{ ai = await claude(buildPrompt(meta, rows, $("#focus").value.trim()), clKey); }catch(x){ err = x.message; }
+    if (aiKey){
+      setStatus(`${aiName} is reading the top ${Math.min(rows.length, MAX_TO_CLAUDE)} comments...`); prog(80);
+      try{ ai = await (useGemini ? gemini : claude)(buildPrompt(meta, rows, $("#focus").value.trim()), aiKey); }catch(x){ err = x.message; }
+      if (ai) ai._by = aiName;
     }
     renderAI(ai, err);
     $("#out").style.display = "block";
