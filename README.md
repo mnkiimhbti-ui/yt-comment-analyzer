@@ -42,7 +42,7 @@ To change a key later: Project, **Settings**, **Environment Variables**, edit, t
 
 ## Without the backend
 
-Opened somewhere without the `api/` functions (for example GitHub Pages), the page falls back to keys entered under **API keys** and saved in that browser.
+The page needs the `api/` functions, so use the Vercel link rather than GitHub Pages.
 
 ## Notes
 
