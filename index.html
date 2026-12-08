@@ -43,7 +43,6 @@ h3{font-size:17px;margin:0 0 8px}
 
 <header><div class="wrap">
   <div class="logo"><svg width="34" height="24" viewBox="0 0 34 24" aria-hidden="true"><rect width="34" height="24" rx="6" fill="#ff0033"/><path d="M13 6.5v11l9.5-5.5z" fill="#fff"/></svg>Comment Analyzer</div>
-  <button id="keysBtn" type="button">API keys</button>
 </div></header>
 
 <style>
@@ -53,20 +52,6 @@ dialog .f{margin-bottom:16px}
 dialog small{color:var(--mute);display:block;margin-top:6px;font-size:13px}
 .dlg-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 </style>
-<dialog id="keys">
-  <h2>API keys</h2>
-  <p class="sub" id="srvNote" style="margin-bottom:16px;display:none"></p>
-  <p class="sub" style="margin-bottom:16px">Saved in this browser only. They never go into the GitHub repo and are sent only to YouTube and Anthropic.</p>
-  <div class="f" id="f-yt"><label for="ytKey">YouTube Data API key (required)</label><input id="ytKey" type="password" autocomplete="off" placeholder="AIza...">
-    <small>Google Cloud Console: new project, enable "YouTube Data API v3", Credentials, Create API key.</small></div>
-  <div class="f" id="f-gm"><label for="gmKey">Gemini API key (free, for the AI read)</label><input id="gmKey" type="password" autocomplete="off" placeholder="AIza...">
-    <small>aistudio.google.com, Get API key. Free tier is enough for this tool.</small></div>
-  <div class="f" id="f-cl"><label for="clKey">Anthropic API key (optional, instead of Gemini)</label><input id="clKey" type="password" autocomplete="off" placeholder="sk-ant-...">
-    <small>console.anthropic.com. Without any AI key you still get top comments, questions, keywords and activity.</small></div>
-  <div class="f"><label for="prov">Use for the AI read</label><select id="prov" style="font:inherit;font-size:16px;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)"><option value="gemini">Gemini</option><option value="claude">Claude</option></select>
-    <small>Only matters if you add both keys.</small></div>
-  <div class="dlg-actions"><button type="button" id="keysClear">Clear keys</button><button type="button" class="primary" id="keysSave">Save</button></div>
-</dialog>
 
 <dialog id="pwd">
   <h2>Password</h2>
@@ -188,7 +173,6 @@ const fmt = n => Number(n || 0).toLocaleString("en-IN");
 const store = {get(k){try{return localStorage.getItem(k)||""}catch(e){return ""}}, set(k,v){try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}};
 
 /* ---------- keys dialog ---------- */
-const dlg = $("#keys");
 let SERVER = {};
 const pwHeader = () => { const p = store.get("appPw"); return p ? {"x-app-password": p} : {}; };
 async function loadServer(){
@@ -197,14 +181,8 @@ async function loadServer(){
     const j = r.ok ? await r.json() : {};
     SERVER = j && j.backend ? j : {};
   }catch(e){ SERVER = {}; }
-  const on = [SERVER.youtube && "YouTube", SERVER.gemini && "Gemini", SERVER.claude && "Claude"].filter(Boolean);
-  $("#srvNote").style.display = on.length ? "block" : "none";
-  $("#srvNote").textContent = on.length ? `Saved on the server: ${on.join(", ")}. Nothing to enter here for ${on.length > 1 ? "those" : "that"}.` : "";
-  $("#f-yt").style.display = SERVER.youtube ? "none" : "";
-  $("#f-gm").style.display = SERVER.gemini ? "none" : "";
-  $("#f-cl").style.display = SERVER.claude ? "none" : "";
   if (SERVER.needsPassword && !SERVER.authed){ $("#pwd").showModal(); setTimeout(() => $("#pwIn").focus(), 50); }
-  else if (SERVER.youtube) setStatus("");
+  else if (SERVER.backend && !SERVER.youtube) setStatus("YOUTUBE_API_KEY isn't set in Vercel yet.", true);
 }
 $("#pwForm").onsubmit = async e => {
   e.preventDefault(); store.set("appPw", $("#pwIn").value);
@@ -213,10 +191,6 @@ $("#pwForm").onsubmit = async e => {
 };
 $("#pwd").addEventListener("cancel", e => e.preventDefault());
 
-const openKeys = () => { $("#ytKey").value = store.get("ytKey"); $("#clKey").value = store.get("clKey"); $("#gmKey").value = store.get("gmKey"); $("#prov").value = store.get("prov") || "gemini"; dlg.showModal(); };
-$("#keysBtn").onclick = openKeys;
-$("#keysSave").onclick = () => { store.set("ytKey", $("#ytKey").value.trim()); store.set("clKey", $("#clKey").value.trim()); store.set("gmKey", $("#gmKey").value.trim()); store.set("prov", $("#prov").value); dlg.close(); setStatus("Keys saved in this browser."); };
-$("#keysClear").onclick = () => { store.set("ytKey",""); store.set("clKey",""); store.set("gmKey",""); $("#ytKey").value=""; $("#clKey").value=""; $("#gmKey").value=""; };
 
 /* ---------- helpers ---------- */
 function videoId(u){
@@ -367,7 +341,7 @@ function renderHead(meta, rows, vid){
 function renderAI(ai, err){
   const p = $("#p-ai");
   if (err){ p.innerHTML = `<p class="note" style="color:var(--neg)">AI read failed: ${esc(err)}</p><p class="note">The other tabs still work.</p>`; return; }
-  if (!ai){ p.innerHTML = `<div class="box"><h3>Turn on the AI read</h3><p style="margin:0">Add a free Gemini key (or an Anthropic key) under <b>API keys</b> and analyze again to get themes, complaints, recurring questions, requests and action items.</p></div>`; return; }
+  if (!ai){ p.innerHTML = `<div class="box"><h3>Turn on the AI read</h3><p style="margin:0">Add <code>GEMINI_API_KEY</code> in Vercel (Settings, Environment Variables), redeploy and analyze again to get themes, complaints, recurring questions, requests and action items.</p></div>`; return; }
   const sp = ai.sentiment_split || {};
   const list = (t, a) => `<div class="box"><h3>${t}</h3>${(a && a.length) ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="note" style="margin:0">Nothing stood out.</p>`}</div>`;
   const tc = s => s === "positive" ? "var(--pos)" : s === "negative" ? "var(--neg)" : "#d08a00";
@@ -490,7 +464,7 @@ $("#form").onsubmit = async e => {
   const useGemini = srvAI ? (SERVER.gemini && (prov !== "claude" || !SERVER.claude)) : (gmKey && (prov !== "claude" || !clKey));
   const aiKey = srvAI ? "server" : (useGemini ? gmKey : clKey), aiName = useGemini ? "Gemini" : "Claude";
   if (SERVER.needsPassword && !SERVER.authed){ $("#pwd").showModal(); return; }
-  if (!SERVER.youtube && !ytKey){ setStatus("Add your YouTube API key first.", true); return openKeys(); }
+  if (!SERVER.youtube && !ytKey) return setStatus(SERVER.backend ? "YOUTUBE_API_KEY isn't set in Vercel. Add it under Settings, Environment Variables, then redeploy." : "Can't reach the server. Open the Vercel link, not GitHub Pages.", true);
   const go = $("#go"); go.disabled = true; go.textContent = "Working...";
   try{
     setStatus("Fetching video..."); prog(3);
@@ -516,7 +490,6 @@ $("#form").onsubmit = async e => {
   }finally{ prog(null); go.disabled = false; go.textContent = "Analyze"; }
 };
 
-if (!store.get("ytKey")) setStatus("First time here? Click API keys at the top to add your keys.");
 loadServer();
 }
 </script>
